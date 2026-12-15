@@ -1,0 +1,69 @@
+name: App pipeline
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Runs on every pull request and again after merging. Uses no AWS access.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Label the build with its commit
+        run: echo "{\"commit\":\"$GITHUB_SHA\"}" > dist/version.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: dist
+          retention-days: 7
+
+  # Runs only on main, after the tests pass. Skipped until the infrastructure exists.
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.SITE_BUCKET != ''
+    runs-on: ubuntu-latest
+    environment:
+      name: test
+      url: ${{ vars.SITE_URL }}
+    concurrency: deploy-test
+    permissions:
+      id-token: write # lets this job ask AWS for temporary credentials
+    env:
+      SITE_BUCKET: ${{ vars.SITE_BUCKET }}
+      DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+      SITE_URL: ${{ vars.SITE_URL }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: dist
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Upload the site
+        run: |
+          aws s3 sync dist/assets "s3://$SITE_BUCKET/assets" --cache-control "public,max-age=31536000,immutable"
+          aws s3 sync dist "s3://$SITE_BUCKET" --exclude "assets/*" --cache-control "no-cache"
+          aws s3 sync dist "s3://$SITE_BUCKET" --delete --size-only
+      - name: Clear the CloudFront cache
+        run: |
+          id=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*" --query Invalidation.Id --output text)
+          aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION_ID" --id "$id"
+      - name: Check that the new version is live
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-all-errors "$SITE_URL/" | grep -q "Travel checklist"
+          curl --fail --silent --show-error --retry 5 --retry-all-errors "$SITE_URL/version.json" | grep -q "$GITHUB_SHA"

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="A simple packing checklist for your next trip." />
+    <link rel="icon" href="data:," />
+    <title>Travel checklist</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Travel checklist</h1>
+        <p id="summary" aria-live="polite"></p>
+        <progress id="progress" max="100" value="0" aria-label="Packing progress"></progress>
+      </header>
+
+      <form id="add-form">
+        <label>Item <input id="item-name" maxlength="80" placeholder="Phone charger" autocomplete="off" required /></label>
+        <label>Category <select id="item-category"></select></label>
+        <button type="submit">Add item</button>
+      </form>
+
+      <div id="filters" role="group" aria-label="Filter by category"></div>
+      <ul id="items"></ul>
+      <p id="empty" hidden>Nothing here yet. Add your first item above.</p>
+      <button id="reset" type="button" class="quiet">Start a new trip</button>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
